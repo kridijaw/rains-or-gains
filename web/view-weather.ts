@@ -1,5 +1,5 @@
 import * as Plot from "@observablehq/plot";
-import { fmtDateTime, fmtTime, theme, type LegendItem } from "./chart";
+import { el, fmtDateTime, fmtTime, theme, type LegendItem } from "./chart";
 import { dailyPrecipitation, hourOfDay } from "./series";
 import { addDays, berlin, lastDays, startOfDay } from "./time";
 import type { RangeDays } from "./view-week";
@@ -42,8 +42,26 @@ function overlayScales({ tempLo: lo, tempHi: hi }: WeatherScale, maxMm: number, 
   };
 }
 
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+// Right-aligned labels end this far past the tick, so the column still starts where Plot's left-aligned one did.
+// Measured inside a .chart svg so the stylesheet's tick font applies.
+function columnPadding(labels: string[]): number {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.style.fontFamily = "system-ui, sans-serif";
+  const text = svg.appendChild(document.createElementNS(SVG_NS, "text"));
+  const probe = el("figure", { className: "chart" }, svg);
+  probe.style.cssText = "position:absolute;visibility:hidden";
+  document.body.append(probe);
+  const width = Math.max(...labels.map((l) => ((text.textContent = l), text.getComputedTextLength())));
+  probe.remove();
+  return 3 + Math.ceil(width);
+}
+
 function axes(o: ReturnType<typeof overlayScales>, unit: string, dry: boolean): Plot.Markish[] {
   const c = theme();
+  const tempLabels = o.tempTicks.map(String);
+  const mmLabels = o.mmTicks.map(String);
   return [
     Plot.axisY(o.tempTicks.map(o.tempY), {
       anchor: "right",
@@ -51,7 +69,9 @@ function axes(o: ReturnType<typeof overlayScales>, unit: string, dry: boolean): 
       labelArrow: "none",
       labelOffset: 30,
       color: c.temperature,
-      tickFormat: (_: unknown, i: number) => String(o.tempTicks[i]),
+      textAnchor: "end",
+      tickPadding: columnPadding(tempLabels),
+      tickFormat: (_: unknown, i: number) => tempLabels[i],
     }),
     dry
       ? null
@@ -61,7 +81,9 @@ function axes(o: ReturnType<typeof overlayScales>, unit: string, dry: boolean): 
           label: unit,
           labelArrow: "none",
           color: c.rain,
-          tickFormat: (_: unknown, i: number) => String(o.mmTicks[i]),
+          textAnchor: "end",
+          tickPadding: columnPadding(mmLabels),
+          tickFormat: (_: unknown, i: number) => mmLabels[i],
         }),
   ];
 }
