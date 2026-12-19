@@ -11,8 +11,10 @@ import {
   hourOfDay,
   hourSeries,
   lastGood,
+  normalHours,
   outlook,
   OUTLOOK_DECAY_H,
+  partEffects,
   rainBucket,
   residuals,
   termLabel,
@@ -21,7 +23,7 @@ import {
 import { dayKind, holidayCalendar, holidayLabel, parseHolidays, yearsBetween } from "../web/holidays";
 import { addDays, berlin, daysBetween, hourFloor, lastDays, startOfDay } from "../web/time";
 import { buildTypical, cellStats, fitScale, MIN_FIT_HOURS, openHours, typicalDay } from "../web/typical";
-import { mergeWeather, parseOpenMeteo, todayRequest, weatherRequests } from "../web/weather";
+import { parseBrightSky, weatherUrl } from "../web/weather";
 
 const utc = (y: number, m: number, d: number, h = 0, min = 0) => Date.UTC(y, m - 1, d, h, min) / 1000;
 const at = (date: string, hour: number) => startOfDay(date) + hour * 3600;
@@ -115,55 +117,29 @@ describe("typical", () => {
 });
 
 describe("weather", () => {
-  const today = "2026-11-12";
-  const urls = (start: string, end: string) => weatherRequests(52.5, 13.45, start, end, today);
-
-  it("uses the archive for old ranges", () => {
-    const [req, ...rest] = urls("2026-10-01", "2026-10-31");
-    expect(rest).toEqual([]);
-    expect(req.api).toBe("archive");
-    expect(req.url).toContain("archive-api.open-meteo.com/v1/archive?");
-    expect(req.url).toContain("start_date=2026-10-01&end_date=2026-10-31");
-    expect(req.url).toContain("hourly=temperature_2m,precipitation,sunshine_duration,cloud_cover");
-    expect(req.url).toContain("timezone=UTC");
+  it("asks Bright Sky for every hour of the range in UTC", () => {
+    const url = weatherUrl(52.5, 13.45, "2026-10-01", "2026-10-31");
+    expect(url).toContain("https://api.brightsky.dev/weather?");
+    expect(url).toContain("lat=52.5&lon=13.45");
+    expect(url).toContain("date=2026-10-01&last_date=2026-11-01");
+    expect(url).toContain("tz=UTC");
   });
 
-  it("uses the forecast API with past_days for recent ranges", () => {
-    const reqs = urls("2026-11-10", "2026-11-12");
-    expect(reqs).toHaveLength(1);
-    expect(reqs[0].api).toBe("forecast");
-    expect(reqs[0].url).toContain("api.open-meteo.com/v1/forecast?");
-    expect(reqs[0].url).toContain("past_days=2&forecast_days=1");
-  });
-
-  it("splits a range that spans the archive lag", () => {
-    const [archive, forecast] = urls("2026-11-01", "2026-11-12");
-    expect(archive.url).toContain("start_date=2026-11-01&end_date=2026-11-06");
-    expect(forecast.url).toContain("past_days=5");
-  });
-
-  it("covers the whole Berlin day with one forecast request", () => {
-    expect(todayRequest(52.5, 13.45)).toContain("past_days=1&forecast_days=2");
-  });
-
-  it("parses and merges hourly responses", () => {
+  it("parses hours with ISO timestamps and sunshine in seconds", () => {
     const body = {
-      hourly: {
-        time: [100, 3700, 7300],
-        temperature_2m: [1.5, null, 2],
-        precipitation: [0, 0.4, 0],
-        sunshine_duration: [0, 0, 1800],
-        cloud_cover: [100, 90, 40],
-      },
+      weather: [
+        { timestamp: "2026-12-01T00:00:00+00:00", temperature: 1.5, precipitation: 0, sunshine: 0, cloud_cover: 100 },
+        { timestamp: "2026-12-01T01:00:00+00:00", temperature: null, precipitation: 0.4, sunshine: 30, cloud_cover: null },
+      ],
     };
-    const parsed = parseOpenMeteo(body);
-    expect(parsed[1]).toEqual({ ts: 3700, temperature: null, precipitation: 0.4, sunshine: 0, cloudCover: 90 });
-    const later = [{ ...parsed[2], temperature: 9 }, { ts: 10900, temperature: 3, precipitation: 0, sunshine: 0, cloudCover: 0 }];
-    expect(mergeWeather([parsed, later], 3700, 10900).map((h) => [h.ts, h.temperature])).toEqual([
-      [3700, null],
-      [7300, 2],
+    expect(parseBrightSky(body)).toEqual([
+      { ts: utc(2026, 12, 1, 0), temperature: 1.5, precipitation: 0, sunshine: 0, cloudCover: 100 },
+      { ts: utc(2026, 12, 1, 1), temperature: null, precipitation: 0.4, sunshine: 1800, cloudCover: null },
     ]);
-    expect(() => parseOpenMeteo({ error: true })).toThrow(/hourly/);
+  });
+
+  it("rejects a body without weather", () => {
+    expect(() => parseBrightSky({ error: true })).toThrow(/weather/);
   });
 });
 
@@ -319,8 +295,28 @@ describe("series", () => {
     expect(residuals([[ts, 5, 6, 12]], { typical: () => ({ value: 3, source: "own", weeks: 3 }) }, [], [])).toEqual([]);
   });
 
+  it("keeps only hours on days without public or school holidays", () => {
+    const holidays = [
+      { id: "u", kind: "public" as const, start: "2026-10-03", end: "2026-10-03", name: "German Unity Day" },
+      { id: "a", kind: "school" as const, start: "2026-10-19", end: "2026-10-31", name: "Autumn holidays" },
+    ];
+    const rows: HourlyTuple[] = ["2026-10-02", "2026-10-03", "2026-10-18", "2026-10-19", "2026-10-31", "2026-11-01"].map(
+      (date) => [at(date, 0), 40, 40, 12],
+    );
+    expect(normalHours(rows, holidays).map(([ts]) => berlin(ts).date)).toEqual(["2026-10-02", "2026-10-18", "2026-11-01"]);
+    expect(normalHours(rows, [])).toEqual(rows);
+  });
+
+  it("builds the usual value without a holiday week at half occupancy", () => {
+    const holidays = [{ id: "w", kind: "school" as const, start: "2026-11-30", end: "2026-12-06", name: "Winter break" }];
+    const rows: HourlyTuple[] = ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23"].map((date) => [at(date, 18), 50, 50, 12]);
+    rows.push([at("2026-11-30", 18), 25, 25, 12]);
+    expect(buildTypical(rows, null).typical(0, 18).value).toBe(45);
+    expect(buildTypical(normalHours(rows, holidays), null).typical(0, 18)).toEqual({ value: 50, source: "own", weeks: 4 });
+  });
+
   it("buckets rain and summarises groups", () => {
-    expect([0, 0.2, 1, 3].map(rainBucket)).toEqual(["Dry", "Under 1 mm", "1 mm or more", "1 mm or more"]);
+    expect([0, 0.4, 0.5, 1.9, 2].map(rainBucket)).toEqual(["Dry", "Dry", "0.5 to 2 mm", "0.5 to 2 mm", "2 mm or more"]);
     const stats = groupStats(
       [1, 2, 3, 10],
       ["low", "high", "none"] as const,
@@ -335,6 +331,65 @@ describe("series", () => {
     ]);
     const even = groupStats([4, 1, 3, 2], ["all"] as const, () => "all", (v) => v, () => "2026-10-03");
     expect(even[0]).toMatchObject({ median: 2.5, q1: 1.75, q3: 3.25 });
+  });
+
+  describe("partEffects", () => {
+    const model = { typical: () => ({ value: 40, source: "own" as const, weeks: 3 }) };
+    const days = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
+    const hoursOf = (date: string, pct: (hour: number) => number): HourlyTuple[] =>
+      Array.from({ length: 17 }, (_, i) => [at(date, 6 + i), 40 * (1 + pct(6 + i) / 100), 50, 12]);
+    const weatherFor = (dates: string[], mm: (date: string, hour: number) => number) =>
+      dates.flatMap((date) =>
+        Array.from({ length: 24 }, (_, hour) => ({ ts: at(date, hour) + 3600, temperature: 8, precipitation: mm(date, hour), sunshine: 0, cloudCover: 50 })),
+      );
+
+    it("rounds a part's rain so 0.7 + 0.6 + 0.7 mm lands in the top bucket", () => {
+      const dates = days("2026-11-02", 7);
+      const hourly = dates.flatMap((d) => hoursOf(d, () => 0));
+      const rain: Record<number, number> = { 17: 0.7, 18: 0.6, 19: 0.7 };
+      const weather = weatherFor(dates, (d, h) => (d === "2026-11-05" ? (rain[h] ?? 0) : 0));
+      const evening = partEffects(residuals(hourly, model, weather, []), weather).find((p) => p.date === "2026-11-05" && p.part === "Evening")!;
+      expect(evening.rain).toBe(2);
+      expect(rainBucket(evening.rain!)).toBe("2 mm or more");
+    });
+
+    it("reads a level shift alone as no effect", () => {
+      const dates = days("2026-11-02", 14);
+      const hourly = dates.flatMap((d) => hoursOf(d, () => 20));
+      const weather = weatherFor(dates, (d) => (d >= "2026-11-06" && d <= "2026-11-09" ? 1 : 0));
+      const parts = partEffects(residuals(hourly, model, weather, []), weather);
+      const withLevel = parts.filter((p) => p.level !== null);
+      expect(withLevel.length).toBeGreaterThan(0);
+      for (const p of withLevel) expect(Math.abs(p.effect!)).toBeLessThan(0.01);
+      expect(parts.some((p) => p.rain !== null && p.rain >= 2)).toBe(true);
+    });
+
+    it("measures one busy evening against flat nearby days", () => {
+      const dates = days("2026-11-02", 7);
+      const hourly = dates.flatMap((d) => hoursOf(d, (h) => (d === "2026-11-05" && h >= 17 ? 15 : 0)));
+      const weather = weatherFor(dates, (d, h) => (d === "2026-11-05" && h >= 16 && h < 23 ? h - 16 : 0));
+      const parts = partEffects(residuals(hourly, model, weather, []), weather);
+      const evening = parts.find((p) => p.date === "2026-11-05" && p.part === "Evening")!;
+      expect(evening).toMatchObject({ ts: at("2026-11-05", 17), hours: 6, level: 0, temperature: 8 });
+      expect(evening.deviation).toBeCloseTo(15, 10);
+      expect(evening.effect).toBeCloseTo(15, 10);
+      expect(evening.rain).toBe(1 + 2 + 3 + 4 + 5 + 6);
+      expect(parts.find((p) => p.date === "2026-11-05" && p.part === "Afternoon")!.rain).toBe(0);
+    });
+
+    it("leaves the effect empty without enough nearby days of the same group", () => {
+      const holidays = [{ id: "w", kind: "school" as const, start: "2026-11-03", end: "2026-11-08", name: "Break" }];
+      const hourly = [...days("2026-11-02", 7), "2026-11-20"].flatMap((d) => hoursOf(d, () => 10));
+      const parts = partEffects(residuals(hourly, model, [], holidays), []);
+      const lone = parts.filter((p) => p.date === "2026-11-02" || p.date === "2026-11-20");
+      expect(lone).toHaveLength(6);
+      for (const p of lone) {
+        expect(p.effect).toBeNull();
+        expect(p.deviation).toBeCloseTo(10, 10);
+        expect(p.rain).toBeNull();
+      }
+      expect(parts.find((p) => p.date === "2026-11-05")!.effect).toBeCloseTo(0, 10);
+    });
   });
 
   describe("outlook", () => {
@@ -383,7 +438,7 @@ describe("series", () => {
       ownShare: 0,
       ownCompleteFrom: "2026-12-02",
       comparableHours: MIN_FIT_HOURS,
-      effectFrom: "2026-12-09",
+      effectFrom: "2027-01-06",
     });
     expect(dataProgress([], buildTypical([], null), at("2026-11-12", 10))).toMatchObject({ since: null, onScale: false });
   });

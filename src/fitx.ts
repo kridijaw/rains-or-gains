@@ -7,6 +7,7 @@ export interface Studio {
   alias: string;
   lat: number | null;
   lon: number | null;
+  region: string | null;
 }
 
 export interface Workload {
@@ -36,7 +37,14 @@ export function parseWorkloadResponse(body: unknown): { studio: Studio; workload
 
   const w = (s.workload ?? {}) as Record<string, unknown>;
   return {
-    studio: { branchId, name, alias, lat: num(s.location?.lat), lon: num(s.location?.lon) },
+    studio: {
+      branchId,
+      name,
+      alias,
+      lat: num(s.location?.lat),
+      lon: num(s.location?.lon),
+      region: str(s.location?.region),
+    },
     workload: {
       percentage: num(w.percentage),
       term: str(w.term),

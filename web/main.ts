@@ -2,7 +2,7 @@ import { getHourly, getNow, getSamples, getStudios, type HourlyTuple, type NowBo
 import { webStorage } from "./cache";
 import { chartWidth, el, fmtDate, infoTip, message, percentMax, reducedMotion, segmented, skeleton } from "./chart";
 import { getHolidays, type Holiday } from "./holidays";
-import { dataDays, dataProgress } from "./series";
+import { dataDays, dataProgress, normalHours } from "./series";
 import { addDays, berlin, lastDays, startOfDay } from "./time";
 import { buildTypical, type TypicalModel } from "./typical";
 import { EFFECT_INFO, renderEffect } from "./view-effect";
@@ -343,13 +343,19 @@ async function loadWeatherToday(s: State): Promise<void> {
 
 const profileOf = (body: Loadable<NowBody>) => (typeof body === "object" ? body?.profile?.data : null);
 
+function rebuildModel(s: State): void {
+  const hourly = Array.isArray(s.hourly) ? s.hourly : [];
+  const rows = Array.isArray(s.holidays) ? normalHours(hourly, s.holidays) : hourly;
+  s.model = buildTypical(rows, profileOf(s.nowBody));
+}
+
 async function loadHourly(s: State): Promise<void> {
   const { from, to } = lastDays(HISTORY_DAYS, s.now);
   const [hourly] = await Promise.allSettled([getHourly(s.studio.branchId, from, to)]);
   if (state !== s) return;
   s.hourly = settled(hourly);
   s.hourlyTo = to;
-  s.model = buildTypical(Array.isArray(s.hourly) ? s.hourly : [], profileOf(s.nowBody));
+  rebuildModel(s);
 }
 
 async function refreshNow(): Promise<void> {
@@ -405,11 +411,11 @@ async function render(studio: Studio): Promise<void> {
   for (const [view, root] of Object.entries(views)) root.replaceChildren(skeleton(view === "now" ? 300 : 220));
 
   const { from, to } = lastDays(HISTORY_DAYS, now);
-  const holidays = getHolidays(from, to).then((h): Holiday[] | string => h, errorText);
+  const holidays = getHolidays(from, to, studio.region).then((h): Holiday[] | string => h, errorText);
   const [nowBody] = await Promise.allSettled([getNow(studio.branchId, startOfDay(berlin(now).date)), loadHourly(s)]);
   if (state !== s) return;
   s.nowBody = settled(nowBody);
-  s.model = buildTypical(Array.isArray(s.hourly) ? s.hourly : [], profileOf(s.nowBody));
+  rebuildModel(s);
   draw();
 
   await Promise.all([
@@ -418,9 +424,10 @@ async function render(studio: Studio): Promise<void> {
     loadWeatherToday(s),
     holidays.then((h) => {
       s.holidays = h;
+      rebuildModel(s);
     }),
   ]);
-  if (state === s) draw(["now", "effect"]);
+  if (state === s) draw();
 }
 
 function selectedStudio(studios: Studio[]): Studio {

@@ -104,7 +104,7 @@ export interface DayTotal {
   precipitation: number | null;
 }
 
-/** Precipitation summed per Berlin day; Open-Meteo hour `ts` covers [ts - 1h, ts). */
+/** Precipitation summed per Berlin day; a weather hour `ts` covers [ts - 1h, ts). */
 export function dailyPrecipitation(weather: readonly WeatherHour[]): DayTotal[] {
   const days = new Map<string, DayTotal>();
   for (const h of weather) {
@@ -120,9 +120,18 @@ export function dailyPrecipitation(weather: readonly WeatherHour[]): DayTotal[] 
   return [...days.values()].sort((a, b) => a.start - b.start);
 }
 
-export const RAIN_BUCKETS = ["Dry", "Under 1 mm", "1 mm or more"] as const;
+export const RAIN_MIN_MM = 0.5;
+export const RAIN_BUCKETS = ["Dry", "0.5 to 2 mm", "2 mm or more"] as const;
 export type RainBucket = (typeof RAIN_BUCKETS)[number];
-export const rainBucket = (mm: number): RainBucket => (mm <= 0 ? "Dry" : mm < 1 ? "Under 1 mm" : "1 mm or more");
+export const rainBucket = (mm: number): RainBucket => (mm < RAIN_MIN_MM ? "Dry" : mm < 2 ? "0.5 to 2 mm" : "2 mm or more");
+
+/** Berlin hours, end exclusive. */
+export const DAY_PARTS = [
+  { part: "Morning", start: 6, end: 12 },
+  { part: "Afternoon", start: 12, end: 17 },
+  { part: "Evening", start: 17, end: 23 },
+] as const;
+export type DayPart = (typeof DAY_PARTS)[number]["part"];
 
 export const DAY_GROUPS = ["Normal day", "School holiday", "Public holiday"] as const;
 export type DayGroup = (typeof DAY_GROUPS)[number];
@@ -140,10 +149,16 @@ export interface Residual {
   day: DayGroup;
 }
 
+/** Hours on days that are neither a public nor a school holiday. */
+export function normalHours(hourly: readonly HourlyTuple[], holidays: readonly Holiday[]): HourlyTuple[] {
+  const calendar = holidayCalendar(holidays);
+  return hourly.filter(([ts]) => dayKind(calendar, berlin(ts).date) === null);
+}
+
 // Below this the relative residual is mostly rounding noise: 1 point on a usual 3% reads as 33%.
 export const MIN_USUAL_PCT = 10;
 
-// Weather joins on ts + 3600: Open-Meteo's precipitation at hour h covers the hour before h.
+// Weather joins on ts + 3600: a weather hour's precipitation at h covers the hour before h.
 export function residuals(
   hourly: readonly HourlyTuple[],
   model: Pick<TypicalModel, "typical">,
@@ -173,6 +188,112 @@ export function residuals(
     });
   }
   return rows;
+}
+
+export const LOCAL_DAYS = 3;
+export const MIN_LOCAL_DAYS = 3;
+export const MIN_DAY_HOURS = 8;
+export const MIN_PART_HOURS = 3;
+
+export interface PartEffect {
+  date: string;
+  part: DayPart;
+  ts: number;
+  hours: number;
+  deviation: number;
+  level: number | null;
+  effect: number | null;
+  rain: number | null;
+  temperature: number | null;
+  day: DayGroup;
+}
+
+interface Pool {
+  diff: number;
+  typical: number;
+  hours: number;
+}
+
+const addTo = (pool: Pool, r: Residual) => {
+  pool.diff += r.avg - r.typical;
+  pool.typical += r.typical;
+  pool.hours++;
+};
+
+/** Each part of a day against the same studio's days within LOCAL_DAYS; `rows` must come from one studio. */
+export function partEffects(rows: readonly Residual[], weather: readonly WeatherHour[]): PartEffect[] {
+  const weatherAt = new Map(weather.map((w) => [w.ts, w]));
+  const days = new Map<string, { day: DayGroup; all: Pool; parts: Map<DayPart, Pool> }>();
+  for (const r of rows) {
+    const { date, hour } = berlin(r.ts);
+    let d = days.get(date);
+    if (!d) {
+      d = { day: r.day, all: { diff: 0, typical: 0, hours: 0 }, parts: new Map() };
+      days.set(date, d);
+    }
+    addTo(d.all, r);
+    const part = DAY_PARTS.find((p) => hour >= p.start && hour < p.end)?.part;
+    if (!part) continue;
+    let pool = d.parts.get(part);
+    if (!pool) {
+      pool = { diff: 0, typical: 0, hours: 0 };
+      d.parts.set(part, pool);
+    }
+    addTo(pool, r);
+  }
+
+  const out: PartEffect[] = [];
+  for (const date of [...days.keys()].sort()) {
+    const d = days.get(date)!;
+    const near = { diff: 0, typical: 0, hours: 0 };
+    let nearDays = 0;
+    for (let i = -LOCAL_DAYS; i <= LOCAL_DAYS; i++) {
+      const other = i === 0 ? undefined : days.get(addDays(date, i));
+      if (!other || other.day !== d.day || other.all.hours < MIN_DAY_HOURS) continue;
+      near.diff += other.all.diff;
+      near.typical += other.all.typical;
+      nearDays++;
+    }
+    const level = nearDays >= MIN_LOCAL_DAYS && near.typical > 0 ? (near.diff / near.typical) * 100 : null;
+    const clock: number[] = [];
+    for (let ts = startOfDay(date); ts < startOfDay(addDays(date, 1)); ts += 3600) clock.push(ts);
+
+    for (const { part, start, end } of DAY_PARTS) {
+      const pool = d.parts.get(part);
+      if (!pool || pool.hours < MIN_PART_HOURS) continue;
+      const hours = clock.filter((ts) => {
+        const h = berlin(ts).hour;
+        return h >= start && h < end;
+      });
+      let rain: number | null = 0;
+      let tempSum = 0;
+      let tempN = 0;
+      for (const ts of hours) {
+        const w = weatherAt.get(ts + 3600);
+        if (w?.precipitation == null) rain = null;
+        else if (rain !== null) rain += w.precipitation;
+        if (w?.temperature != null) {
+          tempSum += w.temperature;
+          tempN++;
+        }
+      }
+      const deviation = (pool.diff / pool.typical) * 100;
+      out.push({
+        date,
+        part,
+        ts: hours[0],
+        hours: pool.hours,
+        deviation,
+        level,
+        effect: level === null ? null : deviation - level,
+        // Float sums of 0.1 mm readings land just under bucket edges: 0.7 + 0.6 + 0.7 is 1.9999999999999998.
+        rain: rain === null || hours.length === 0 ? null : Math.round(rain * 10) / 10,
+        temperature: tempN ? tempSum / tempN : null,
+        day: d.day,
+      });
+    }
+  }
+  return out;
 }
 
 export interface GroupStats<G extends string> {
@@ -290,7 +411,7 @@ export function outlook(
 }
 
 /** Days of own data before the weather comparison is worth reading. */
-export const EFFECT_DAYS = 28;
+export const EFFECT_DAYS = 56;
 
 export interface DataProgress {
   /** Berlin date of the first own sample */

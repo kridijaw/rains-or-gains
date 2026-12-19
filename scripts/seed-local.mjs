@@ -1,6 +1,6 @@
 // Usage: npm run seed:local [-- --days 60]
 // Fills the LOCAL D1 database with synthetic samples for branch 82 and rebuilds the hourly rollup.
-// Occupancy rises in hours that really rained in Berlin (Open-Meteo), so the weather effect view has something to find.
+// Occupancy rises in hours that really rained at the studio (DWD via Bright Sky, like the dashboard), so the weather effect view has something to find.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,37 +56,24 @@ function shape(weekday, h) {
 
 const LAT = 52.5064596;
 const LON = 13.4460136;
-// Must match web/weather.ts: the dashboard has to see the same rain that shaped the samples.
-const ARCHIVE_LAG_DAYS = 6;
+const CHUNK_DAYS = 90;
 
 const utcDate = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
-const dayTs = (date) => Date.parse(`${date}T00:00:00Z`) / 1000;
-const addDays = (date, n) => utcDate(dayTs(date) + n * 86400);
+const addDays = (date, n) => utcDate(Date.parse(`${date}T00:00:00Z`) / 1000 + n * 86400);
 
-/** Open-Meteo precipitation keyed by hour end (its value at h covers the hour before h). */
+/** Bright Sky precipitation keyed by hour end (its value at h covers the hour before h). */
 async function fetchRain(from, to) {
-  const common = `latitude=${LAT}&longitude=${LON}&hourly=precipitation&timezone=UTC&timeformat=unixtime`;
-  const start = utcDate(from);
-  const end = utcDate(to);
-  const today = utcDate(Date.now() / 1000);
-  const lastArchive = addDays(today, -ARCHIVE_LAG_DAYS);
-  const urls = [];
-  if (start <= lastArchive)
-    urls.push(`https://archive-api.open-meteo.com/v1/archive?${common}&start_date=${start}&end_date=${end < lastArchive ? end : lastArchive}`);
-  if (end > lastArchive) {
-    const recentStart = start > lastArchive ? start : addDays(lastArchive, 1);
-    const pastDays = Math.round((dayTs(today) - dayTs(recentStart)) / 86400);
-    urls.push(`https://api.open-meteo.com/v1/forecast?${common}&past_days=${pastDays}&forecast_days=1`);
-  }
   const rain = new Map();
-  for (const url of urls) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
-    const { hourly } = await res.json();
-    hourly.time.forEach((t, i) => {
-      const mm = hourly.precipitation[i];
-      if (typeof mm === "number" && !rain.has(t)) rain.set(t, mm);
-    });
+  const last = addDays(utcDate(to), 1);
+  for (let date = utcDate(from); date < last; date = addDays(date, CHUNK_DAYS)) {
+    const chunkLast = addDays(date, CHUNK_DAYS) < last ? addDays(date, CHUNK_DAYS) : last;
+    const res = await fetch(`https://api.brightsky.dev/weather?lat=${LAT}&lon=${LON}&date=${date}&last_date=${chunkLast}&tz=UTC`);
+    if (!res.ok) throw new Error(`Bright Sky HTTP ${res.status}`);
+    const { weather } = await res.json();
+    for (const w of weather) {
+      const t = Date.parse(w.timestamp) / 1000;
+      if (typeof w.precipitation === "number" && !rain.has(t)) rain.set(t, w.precipitation);
+    }
   }
   return rain;
 }
@@ -134,8 +121,8 @@ for (let i = 0; i < rows.length; i += 200) {
   );
 }
 statements.push(
-  `INSERT OR IGNORE INTO studios (branch_id, name, alias, lat, lon, updated_at)
-   VALUES (${BRANCH}, 'Berlin-East Side Mall', 'berlin-east-side-mall', 52.5064596, 13.4460136, ${now});`,
+  `INSERT OR REPLACE INTO studios (branch_id, name, alias, lat, lon, region, updated_at)
+   VALUES (${BRANCH}, 'Berlin-East Side Mall', 'berlin-east-side-mall', 52.5064596, 13.4460136, 'BE', ${now});`,
   `INSERT INTO profiles (branch_id, fetched_at, data) VALUES (${BRANCH}, ${now}, ${sqlText(JSON.stringify(profile))});`,
   "DELETE FROM hourly;",
   `INSERT INTO hourly (branch_id, hour_ts, avg_pct, max_pct, n)

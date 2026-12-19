@@ -59,11 +59,13 @@ function rollupHour(env: Env, branchId: number, ts: number): D1PreparedStatement
 // The WHERE clause skips the write when nothing changed, so this costs no D1 writes on most runs.
 function upsertStudio(env: Env, s: Studio, ts: number): D1PreparedStatement {
   return env.DB.prepare(
-    `INSERT INTO studios (branch_id, name, alias, lat, lon, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO studios (branch_id, name, alias, lat, lon, region, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (branch_id) DO UPDATE SET
-       name = excluded.name, alias = excluded.alias, lat = excluded.lat, lon = excluded.lon, updated_at = excluded.updated_at
-     WHERE name IS NOT excluded.name OR alias IS NOT excluded.alias OR lat IS NOT excluded.lat OR lon IS NOT excluded.lon`,
-  ).bind(s.branchId, s.name, s.alias, s.lat, s.lon, ts);
+       name = excluded.name, alias = excluded.alias, lat = excluded.lat, lon = excluded.lon, region = excluded.region,
+       updated_at = excluded.updated_at
+     WHERE name IS NOT excluded.name OR alias IS NOT excluded.alias OR lat IS NOT excluded.lat OR lon IS NOT excluded.lon
+       OR region IS NOT excluded.region`,
+  ).bind(s.branchId, s.name, s.alias, s.lat, s.lon, s.region, ts);
 }
 
 async function snapshotProfiles(env: Env): Promise<void> {

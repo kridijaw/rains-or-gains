@@ -126,11 +126,11 @@ describe("cacheKeyUrl", () => {
 describe("response shapes", () => {
   it("maps studios and drops ones not in STUDIOS", () => {
     const rows = [
-      { branch_id: 82, name: "Berlin-East Side Mall", alias: "berlin-east-side-mall", lat: 52.5, lon: 13.4 },
-      { branch_id: 99, name: "Old", alias: "old", lat: null, lon: null },
+      { branch_id: 82, name: "Berlin-East Side Mall", alias: "berlin-east-side-mall", lat: 52.5, lon: 13.4, region: "BE" },
+      { branch_id: 99, name: "Old", alias: "old", lat: null, lon: null, region: null },
     ];
     expect(toStudios(rows, STUDIOS)).toEqual([
-      { branchId: 82, name: "Berlin-East Side Mall", alias: "berlin-east-side-mall", lat: 52.5, lon: 13.4 },
+      { branchId: 82, name: "Berlin-East Side Mall", alias: "berlin-east-side-mall", lat: 52.5, lon: 13.4, region: "BE" },
     ]);
   });
 

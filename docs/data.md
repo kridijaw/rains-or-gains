@@ -35,8 +35,7 @@ The studio page also carries `data-visitordata`, a 7x24 grid of historical hourl
 
 ### studios
 
-Name, alias and coordinates per studio, kept current from each sample. The coordinates are what to query weather for.
-
+Name, alias, coordinates and `region` per studio, kept current from each sample. The coordinates are what to query weather for. `region` is the federal state code from the workload JSON's `location.region` (`BE` for Berlin), which selects the studio's public and school holiday calendar.
 ### profiles
 
 `data` is the JSON 7x24 grid described above, with `fetched_at` of the snapshot.
@@ -57,20 +56,20 @@ Served by the same Worker under `/api/*`; everything else is static assets from 
 
 | route | returns | cache |
 |---|---|---|
-| `GET /api/studios` | `[{branchId, name, alias, lat, lon}]` | 1 day (60 s while still empty) |
+| `GET /api/studios` | `[{branchId, name, alias, lat, lon, region}]` | 1 day (60 s while still empty) |
 | `GET /api/now?branch=82&since=<unix>` | `{latest, samples: [[ts, pct], ...], profile: {fetchedAt, data} \| null}`. `since` defaults to 24 h ago and is capped at 36 h | 60 s |
 | `GET /api/samples?branch=82&from=<unix>&to=<unix>` | `[[ts, pct], ...]` for `from <= ts < to`, at most 36 h (the page asks for one Berlin day) | 1 day once `to` is 15 min in the past, else 60 s |
 | `GET /api/hourly?branch=82&from=<unix>&to=<unix>` | `[[hour_ts, avg, max, n], ...]` for `from <= hour_ts < to`, at most 100 days (the page asks for 90) | 300 s |
 
 `latest` is `{ts, percentage, term, hidden, status, error}` or `null`. In `samples`, hidden gauges have a null percentage. `since`, `from` and `to` must be hour-aligned (multiples of 3600). The edge cache is keyed on the parsed parameters, so extra query params do not bypass it. Invalid parameters return 400 with `{error}`.
 
-For local work, `npm run seed:local` applies migrations to the local D1 and fills it with 60 days (`-- --days N` to change) of synthetic samples for branch 82 (never touches the remote database). The synthetic gym is open 24/7 and gets busier in hours that really rained in Berlin, taken from the same Open-Meteo endpoints the dashboard uses, so the weather effect view has a known effect to find. Offline, it seeds without that effect.
+For local work, `npm run seed:local` applies migrations to the local D1 and fills it with 60 days (`-- --days N` to change) of synthetic samples for branch 82 (never touches the remote database). The synthetic gym is open 24/7 and gets busier in hours that really rained in Berlin, taken from Bright Sky (DWD station observations), the same source the dashboard uses, so the weather effect view has a known effect to find. Offline, it seeds without that effect.
 
 ## Analysis notes
 
 - Convert `ts` to `Europe/Berlin` before grouping by hour or weekday; DST shifts the UTC hour twice a year.
-- Weather can be fetched afterwards for the exact collected range: [Open-Meteo historical API](https://open-meteo.com/en/docs/historical-weather-api) (hourly temperature, precipitation, sunshine; free, no key) or [Bright Sky](https://brightsky.dev/) (DWD data).
-- Public holidays: the Python `holidays` package with `subdiv="BE"`, or [Nager.Date](https://date.nager.at/).
-- Berlin school holidays: [OpenHolidays API](https://www.openholidaysapi.org/).
+- Weather can be fetched afterwards for the exact collected range from [Bright Sky](https://brightsky.dev/) (DWD station observations: hourly temperature, precipitation, sunshine; free, no key), the source the dashboard uses.
+- Public holidays: the Python `holidays` package with `subdiv` set to the studio's own state from `region` (`BE` for 82 and 91, `NW` for 138), or [Nager.Date](https://date.nager.at/).
+- School holidays: [OpenHolidays API](https://www.openholidaysapi.org/) with `subdivisionCode=DE-<region>`, the studio's own state (`BE` for 82 and 91, `NW` for 138).
 - Other confounders worth a column: sunset time, January resolution season, events at Uber Arena next door, mall opening hours on Sundays.
-- Logging a few other Berlin studios helps separate city-wide effects (weather, holidays) from location-specific ones.
+- One studio at a time: every baseline, deviation and statistic is computed from one studio's samples, weather and holiday calendar. Studios are never pooled, averaged, differenced or compared in one figure; a further studio is a replication to read on its own. Düsseldorf-Friedrichstadt (138) was picked because its weather differs from Berlin's and it follows the North Rhine-Westphalia holiday calendar.

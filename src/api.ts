@@ -11,6 +11,7 @@ export interface StudioOut {
   alias: string;
   lat: number | null;
   lon: number | null;
+  region: string | null;
 }
 
 export interface LatestSample {
@@ -36,6 +37,7 @@ interface StudioRow {
   alias: string;
   lat: number | null;
   lon: number | null;
+  region: string | null;
 }
 
 interface SampleRow {
@@ -109,7 +111,7 @@ export const parseSamplesQuery = (params: URLSearchParams, studios: readonly num
 export function toStudios(rows: StudioRow[], studios: readonly number[]): StudioOut[] {
   return rows
     .filter((r) => studios.includes(r.branch_id))
-    .map((r) => ({ branchId: r.branch_id, name: r.name, alias: r.alias, lat: r.lat, lon: r.lon }));
+    .map((r) => ({ branchId: r.branch_id, name: r.name, alias: r.alias, lat: r.lat, lon: r.lon, region: r.region }));
 }
 
 export function toLatest(row: SampleRow | null | undefined): LatestSample | null {
@@ -139,7 +141,7 @@ const badRequest = (error: string) => json({ error }, 400);
 
 async function studios(_q: Record<string, number>, env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    "SELECT branch_id, name, alias, lat, lon FROM studios ORDER BY branch_id",
+    "SELECT branch_id, name, alias, lat, lon, region FROM studios ORDER BY branch_id",
   ).all<StudioRow>();
   const out = toStudios(results, env.STUDIOS);
   // Before the first cron run the list is empty; a day-long cache would hide the studio for a day.

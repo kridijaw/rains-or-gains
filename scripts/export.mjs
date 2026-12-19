@@ -44,7 +44,7 @@ for (;;) {
 }
 writeCsv("samples", ["branch_id", "time_utc", "ts", "percentage", "term", "source", "hidden", "status", "error"], samples);
 
-writeCsv("studios", ["branch_id", "name", "alias", "lat", "lon"], query("SELECT * FROM studios ORDER BY branch_id"));
+writeCsv("studios", ["branch_id", "name", "alias", "lat", "lon", "region"], query("SELECT * FROM studios ORDER BY branch_id"));
 
 const profileRows = query("SELECT branch_id, fetched_at, data FROM profiles ORDER BY branch_id, fetched_at").flatMap(
   ({ branch_id, fetched_at, data }) =>

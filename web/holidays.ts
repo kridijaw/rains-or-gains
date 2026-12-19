@@ -2,7 +2,6 @@ import { cached, webStorage } from "./cache";
 import { addDays, berlin } from "./time";
 
 const BASE = "https://openholidaysapi.org";
-const REGION = "countryIsoCode=DE&subdivisionCode=DE-BE";
 const MAX_AGE_MS = 30 * 86400_000;
 
 export type HolidayKind = "public" | "school";
@@ -57,22 +56,23 @@ export function holidayLabel(holidays: readonly Holiday[], date: string): string
   return school ? `School holidays: ${school.name}` : null;
 }
 
-async function fetchKind(kind: HolidayKind, year: number): Promise<Holiday[]> {
+async function fetchKind(kind: HolidayKind, year: number, subdivision: string): Promise<Holiday[]> {
   const path = kind === "public" ? "PublicHolidays" : "SchoolHolidays";
-  const res = await fetch(`${BASE}/${path}?${REGION}&validFrom=${year}-01-01&validTo=${year}-12-31`, {
-    headers: { accept: "application/json" },
-  });
+  const query = `countryIsoCode=DE&subdivisionCode=${subdivision}&validFrom=${year}-01-01&validTo=${year}-12-31`;
+  const res = await fetch(`${BASE}/${path}?${query}`, { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`OpenHolidays ${path} HTTP ${res.status}`);
   return parseHolidays(await res.json(), kind);
 }
 
-export const getHolidaysForYear = (year: number): Promise<Holiday[]> =>
-  cached(webStorage("localStorage"), `holidays:v1:DE-BE:${year}`, MAX_AGE_MS, async () =>
-    (await Promise.all([fetchKind("public", year), fetchKind("school", year)])).flat(),
+export const getHolidaysForYear = (year: number, subdivision: string): Promise<Holiday[]> =>
+  cached(webStorage("localStorage"), `holidays:v1:${subdivision}:${year}`, MAX_AGE_MS, async () =>
+    (await Promise.all([fetchKind("public", year, subdivision), fetchKind("school", year, subdivision)])).flat(),
   );
 
-export async function getHolidays(from: number, to: number): Promise<Holiday[]> {
-  const perYear = await Promise.all(yearsBetween(from, to).map(getHolidaysForYear));
+export async function getHolidays(from: number, to: number, region: string | null | undefined): Promise<Holiday[]> {
+  if (!region || !/^[A-Z]{2}$/.test(region)) throw new Error("studio has no region");
+  const subdivision = `DE-${region}`;
+  const perYear = await Promise.all(yearsBetween(from, to).map((year) => getHolidaysForYear(year, subdivision)));
   const first = berlin(from).date;
   const last = berlin(Math.max(from, to - 1)).date;
   const unique = new Map(perYear.flat().map((h) => [`${h.kind}:${h.id}`, h]));

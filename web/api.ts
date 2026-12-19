@@ -4,6 +4,7 @@ export interface Studio {
   alias: string;
   lat: number | null;
   lon: number | null;
+  region: string | null;
 }
 
 export interface LatestSample {

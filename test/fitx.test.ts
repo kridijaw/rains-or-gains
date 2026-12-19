@@ -7,7 +7,7 @@ const entry = {
   branchId: 82,
   status: 2,
   hideWorkload: null,
-  location: { lat: 52.5064596, lon: 13.4460136 },
+  location: { lat: 52.5064596, lon: 13.4460136, region: "BE" },
   workload: { term: "full", percentage: 111, source: "capacity" },
 };
 
@@ -20,6 +20,7 @@ describe("parseWorkloadResponse", () => {
       alias: "berlin-east-side-mall",
       lat: 52.5064596,
       lon: 13.4460136,
+      region: "BE",
     });
     expect(workload).toEqual({ percentage: 111, term: "full", source: "capacity", hidden: false, status: 2 });
   });
@@ -27,6 +28,11 @@ describe("parseWorkloadResponse", () => {
   it("keeps the studio when the workload is missing or hidden", () => {
     const { workload } = parseWorkloadResponse([JSON.stringify({ ...entry, workload: null, hideWorkload: true })]);
     expect(workload).toEqual({ percentage: null, term: null, source: null, hidden: true, status: 2 });
+  });
+
+  it("reads no region when the location lacks one", () => {
+    const { studio } = parseWorkloadResponse([JSON.stringify({ ...entry, location: { lat: 1, lon: 2 } })]);
+    expect(studio.region).toBeNull();
   });
 
   it("rejects responses without a studio", () => {
