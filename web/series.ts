@@ -305,6 +305,10 @@ export interface GroupStats<G extends string> {
   median: number | null;
   q1: number | null;
   q3: number | null;
+  /** Tukey whisker ends: the furthest values within 1.5 IQR of the box. */
+  lo: number | null;
+  hi: number | null;
+  outliers: number[];
 }
 
 /** Linear-interpolated quantile of an ascending array. */
@@ -333,14 +337,21 @@ export function groupStats<T, G extends string>(
   return groups.map((group) => {
     const { values, dates } = buckets.get(group) ?? { values: [], dates: new Set() };
     const sorted = [...values].sort((a, b) => a - b);
+    const q1 = quantile(sorted, 0.25);
+    const q3 = quantile(sorted, 0.75);
+    const fence = q1 === null || q3 === null ? null : 1.5 * (q3 - q1);
+    const inside = fence === null ? [] : sorted.filter((v) => v >= (q1 as number) - fence && v <= (q3 as number) + fence);
     return {
       group,
       n: values.length,
       days: dates.size,
       mean: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null,
       median: quantile(sorted, 0.5),
-      q1: quantile(sorted, 0.25),
-      q3: quantile(sorted, 0.75),
+      q1,
+      q3,
+      lo: inside.length ? inside[0] : null,
+      hi: inside.length ? inside[inside.length - 1] : null,
+      outliers: fence === null ? [] : sorted.filter((v) => v < (q1 as number) - fence || v > (q3 as number) + fence),
     };
   });
 }

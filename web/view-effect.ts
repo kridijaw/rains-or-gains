@@ -30,7 +30,8 @@ const countLabel = (s: GroupStats<string> | undefined) => (s ? `${plural(s.n, "p
 export const EFFECT_INFO =
   "Effect: a part of the day's occupancy against the usual value for its weekday and hours, " +
   "minus the same figure for this studio's days within 3 days, so slow shifts do not count as weather.\n\n" +
-  "In the box plots, thin ticks are single day parts, the shaded box holds the middle half, and the bold tick is the median. " +
+  "In the box plots, the box holds the middle half of the day parts and the bold line is the median. " +
+  "Whiskers reach the furthest day part within 1.5 box heights of the box, and dots are day parts beyond that. " +
   "Parts of one day move together, so the day count is the real sample size.\n\n" +
   "Temperature chart: compared with nearby days, % of usual.";
 
@@ -38,22 +39,11 @@ const NEARBY_INFO = "Compared with nearby days, % of usual";
 const USUAL_INFO = "Compared with usual, %";
 const axis = { grid: true, nice: true, label: "%" } as const;
 
-function strip<G extends string>(
-  parts: PartEffect[],
-  stats: GroupStats<G>[],
-  groupOf: (p: PartEffect) => G | null,
-  value: (p: PartEffect) => number,
-  width: number,
-) {
+function boxPlot<G extends string>(stats: GroupStats<G>[], width: number) {
   const c = theme();
   const byGroup = new Map(stats.map((s) => [s.group, s]));
-  const data = parts.flatMap((p) => {
-    const group = groupOf(p);
-    return group === null ? [] : [{ group, v: value(p) }];
-  });
   const medians = stats.filter((s) => s.median !== null);
-  // Hundreds of ticks at a fixed opacity merge into a solid block; thin them out as the group grows.
-  const tickOpacity = (g: G) => Math.min(0.5, Math.max(0.05, 2 / Math.sqrt(byGroup.get(g)?.n || 1)));
+  const outliers = stats.flatMap((s) => s.outliers.map((v) => ({ group: s.group, v })));
   const narrow = width / stats.length < 150;
   const count = (s: GroupStats<string> | undefined) => (s && narrow ? `${plural(s.n, "part")}, ${s.days} d` : countLabel(s));
   return Plot.plot({
@@ -65,8 +55,10 @@ function strip<G extends string>(
     y: axis,
     marks: [
       Plot.ruleY([0], { stroke: c.baseline }),
-      Plot.tickY(data, { x: "group", y: "v", stroke: c.neutral, strokeOpacity: (d) => tickOpacity(d.group), strokeWidth: 1, className: "fade" }),
+      Plot.ruleX(medians, { x: "group", y1: "lo", y2: "q1", stroke: c.muted, strokeWidth: 1.5, className: "fade" }),
+      Plot.ruleX(medians, { x: "group", y1: "q3", y2: "hi", stroke: c.muted, strokeWidth: 1.5, className: "fade" }),
       Plot.barY(medians, { x: "group", y1: "q1", y2: "q3", fill: c.neutral, fillOpacity: 0.12, stroke: c.muted, strokeWidth: 1.5, rx: 4, insetLeft: -6, insetRight: -6, className: "fade" }),
+      Plot.dot(outliers, { x: "group", y: "v", r: 2.5, stroke: c.muted, strokeWidth: 1, className: "fade" }),
       Plot.tickY(medians, {
         x: "group",
         y: "median",
@@ -162,13 +154,13 @@ export function renderEffect(root: HTMLElement, input: EffectInput): boolean {
   const pair = el("div", { className: twoUp ? "pair" : "stack" });
   if (Array.isArray(weather))
     pair.append(
-      captionedBlock("By rain in that part of the day", NEARBY_INFO, strip(parts, rainStats, rainOf, effectOf, half)),
+      captionedBlock("By rain in that part of the day", NEARBY_INFO, boxPlot(rainStats, half)),
     );
   pair.append(
     captionedBlock(
       "Holiday vs normal day",
       USUAL_INFO,
-      strip(parts, dayStats, (p) => p.day, deviationOf, half),
+      boxPlot(dayStats, half),
       typeof holidays === "string" && message(`Holidays unavailable: ${holidays}`, "error small"),
     ),
   );
