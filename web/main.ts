@@ -49,8 +49,11 @@ interface State {
   range: Range;
   /** Berlin date the Now card's chart ends on; null while it follows the present. */
   end: string | null;
-  /** 5-minute samples of past days, by Berlin date. */
-  days: Map<string, Loadable<NowBody["samples"]>>;
+  /** Where the range picker and step buttons lead; range and end follow once that view's data is in. */
+  target: { range: Range; end: string | null };
+  /** 5-minute samples of past days, by Berlin date, and the requests still out. */
+  days: Map<string, NowBody["samples"] | string>;
+  dayLoads: Map<string, Promise<void>>;
   heatMode: HeatMode | null;
   weather: Loadable<{ days: number; hours: WeatherHour[] }>;
   weatherToday: Loadable<WeatherHour[]>;
@@ -144,9 +147,8 @@ function draw(which: View[] = ALL, restart = false): void {
         } else if (s.nowBody) {
           enter(root, view);
           const width = chartWidth(root);
-          const chartHeight = root.querySelector(".now-chart")?.clientHeight || 220;
           const focused = document.activeElement;
-          const nav = rangeNav(s, hourly, segmented(RANGE_OPTIONS, s.range, setRange, "Time range"));
+          const nav = rangeNav(s, hourly, segmented(RANGE_OPTIONS, s.target.range, (range) => go(range, s.target.end), "Time range"));
           nowControls.replaceChildren(nav, ...(s.end === null ? [] : [periodHead(s)]));
           const data = { now: s.now, body: s.nowBody, model: s.model };
           const at = endTime(s);
@@ -166,7 +168,7 @@ function draw(which: View[] = ALL, restart = false): void {
           const summary = renderNow(root, {
             ...data,
             width,
-            history: historyBlocks(s, hourly, width, yMax, scale, chartHeight),
+            history: historyBlocks(s, hourly, width, yMax, scale),
             holidays: s.holidays,
             weather: s.weatherToday,
             weatherScale: scale,
@@ -215,18 +217,17 @@ function historyBlocks(
   width: number,
   yMax: number,
   weatherScale: WeatherScale,
-  loadingHeight: number,
 ): HTMLElement[] | null {
   if (s.range === "now" && s.end === null) return null;
   const weather = s.weather && typeof s.weather === "object" ? s.weather.hours : s.weather;
   if (s.range === "now") {
     const samples = s.days.get(s.end!);
     if (typeof samples === "string") return [message(`Could not load this day: ${samples}`, "error")];
-    if (!samples) return [skeleton(loadingHeight)];
+    if (!samples) return [skeleton(220)];
     return pastDayBlocks({ date: s.end!, samples, model: s.model, width, weather, weatherScale, yMax });
   }
   if (typeof s.hourly === "string") return [message(`Could not load history: ${s.hourly}`, "error")];
-  if (!hourly) return [skeleton(loadingHeight)];
+  if (!hourly) return [skeleton(220)];
   const now = endTime(s);
   return weekBlocks({ now, past: s.end !== null, days: s.range, hourly, model: s.model, holidays: s.holidays, weather, weatherScale, width, yMax });
 }
@@ -237,7 +238,7 @@ function periodHead(s: State): HTMLElement {
   const text = s.range === "now" ? fmtDate(startOfDay(end)) : `${fmtDate(startOfDay(addDays(end, 1 - s.range)))} to ${fmtDate(startOfDay(end))}`;
   const back = el("button", { className: "to-today", text: "Back to today" });
   back.type = "button";
-  back.addEventListener("click", () => setEnd(berlin(s.now).date));
+  back.addEventListener("click", () => go(s.target.range, null));
   return el("div", { className: "period-head" }, el("strong", { className: "period-date", text }), back);
 }
 
@@ -265,40 +266,53 @@ function navButton(dir: "back" | "forward", disabled: boolean, onClick: () => vo
 
 /** The range picker between buttons that step the Now card's chart back and forth by one range. */
 function rangeNav(s: State, hourly: HourlyTuple[] | null, picker: HTMLElement): HTMLElement {
-  const step = s.range === "now" ? 1 : s.range;
   const today = berlin(s.now).date;
-  const end = s.end ?? today;
   // Back stops at the first day with data, within the loaded history.
   const first = addDays(today, 1 - Math.min(HISTORY_DAYS, dataDays(hourly ?? [], s.now)));
-  const back = addDays(end, -step);
+  const stepFrom = ({ range, end }: State["target"], dir: -1 | 1) => addDays(end ?? today, dir * (range === "now" ? 1 : range));
+  // Steps build on the target, so clicks while a day is loading are not lost.
+  const step = (dir: -1 | 1) => {
+    const { range, end } = s.target;
+    const to = stepFrom(s.target, dir);
+    if ((dir < 0 && to < first) || (dir > 0 && end === null)) return;
+    go(range, to);
+  };
   return el(
     "div",
     { className: "range-nav" },
-    navButton("back", back < first, () => setEnd(back)),
+    navButton("back", stepFrom(s, -1) < first, () => step(-1)),
     picker,
-    navButton("forward", s.end === null, () => setEnd(addDays(end, step))),
+    navButton("forward", s.end === null, () => step(1)),
   );
 }
 
-function setEnd(date: string): void {
-  if (!state) return;
-  state.end = date >= berlin(state.now).date ? null : date;
-  ensureDay(state);
-  draw(["now"], true);
+/** Moves the Now chart to a range and end date, once a past day's samples are in, so it changes in one step. */
+function go(range: Range, date: string | null): void {
+  const s = state;
+  if (!s) return;
+  const end = date === null || date >= berlin(s.now).date ? null : date;
+  const target = { range, end };
+  s.target = target;
+  const commit = () => {
+    if (state !== s || s.target !== target) return;
+    s.range = range;
+    s.end = end;
+    draw(["now"], true);
+  };
+  if (range !== "now" || end === null || Array.isArray(s.days.get(end))) commit();
+  else void loadDay(s, end).then(commit);
 }
 
-function ensureDay(s: State): void {
-  const date = s.end;
-  if (s.range !== "now" || date === null) return;
-  const have = s.days.get(date);
-  if (have !== undefined && typeof have !== "string") return;
-  s.days.set(date, null);
-  getSamples(s.studio.branchId, startOfDay(date), startOfDay(addDays(date, 1))).then(
-    (samples) => s.days.set(date, samples),
-    (err) => s.days.set(date, errorText(err)),
-  ).then(() => {
-    if (state === s && s.range === "now" && s.end === date) draw(["now"], true);
-  });
+function loadDay(s: State, date: string): Promise<void> {
+  let load = s.dayLoads.get(date);
+  if (!load) {
+    load = getSamples(s.studio.branchId, startOfDay(date), startOfDay(addDays(date, 1))).then(
+      (samples) => void s.days.set(date, samples),
+      (err) => void s.days.set(date, errorText(err)),
+    ).finally(() => s.dayLoads.delete(date));
+    s.dayLoads.set(date, load);
+  }
+  return load;
 }
 
 function setHeatMode(mode: HeatMode): void {
@@ -325,13 +339,6 @@ async function loadWeatherToday(s: State): Promise<void> {
   } catch (err) {
     if (state === s) s.weatherToday = errorText(err);
   }
-}
-
-function setRange(range: Range): void {
-  if (!state) return;
-  state.range = range;
-  ensureDay(state);
-  draw(["now"], true);
 }
 
 const profileOf = (body: Loadable<NowBody>) => (typeof body === "object" ? body?.profile?.data : null);
@@ -379,7 +386,9 @@ async function render(studio: Studio): Promise<void> {
     model: buildTypical([], null),
     range: state?.range ?? "now",
     end: state?.end ?? null,
+    target: { range: state?.range ?? "now", end: state?.end ?? null },
     days: new Map(),
+    dayLoads: new Map(),
     heatMode: state?.heatMode ?? null,
     weather: null,
     weatherToday: null,
@@ -387,7 +396,10 @@ async function render(studio: Studio): Promise<void> {
     refreshedAt: Date.now(),
   };
   state = s;
-  ensureDay(s);
+  if (s.range === "now" && s.end !== null) {
+    const date = s.end;
+    void loadDay(s, date).then(() => state === s && s.range === "now" && s.end === date && draw(["now"], true));
+  }
   enteredAt.clear();
   shownValue = null;
   for (const [view, root] of Object.entries(views)) root.replaceChildren(skeleton(view === "now" ? 300 : 220));
