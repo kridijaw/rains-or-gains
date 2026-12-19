@@ -65,6 +65,8 @@ Served by the same Worker under `/api/*`; everything else is static assets from 
 
 For local work, `npm run seed:local` applies migrations to the local D1 and fills it with 60 days (`-- --days N` to change) of synthetic samples for branch 82 (never touches the remote database). The synthetic gym is open 24/7 and gets busier in hours that really rained in Berlin, taken from Bright Sky (DWD station observations), the same source the dashboard uses, so the weather effect view has a known effect to find. Offline, it seeds without that effect.
 
+To work on the collected data instead, `npm run pull:local` exports the remote D1 (read-only, though D1 holds other requests while an export runs) and replaces the local database with it, `hourly` and `d1_migrations` included. Running `seed:local` afterwards replaces branch 82's real samples and profiles with synthetic ones.
+
 ## Analysis notes
 
 - Convert `ts` to `Europe/Berlin` before grouping by hour or weekday; DST shifts the UTC hour twice a year.

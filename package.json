@@ -10,6 +10,7 @@
     "migrate": "wrangler d1 migrations apply rain-or-gains --remote",
     "export": "node scripts/export.mjs",
     "seed:local": "node scripts/seed-local.mjs",
+    "pull:local": "node scripts/pull-local.mjs",
     "tail": "wrangler tail",
     "types": "wrangler types --strict-vars=false",
     "check": "tsc --noEmit && tsc --noEmit -p web",

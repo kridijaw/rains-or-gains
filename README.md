@@ -18,6 +18,7 @@ npm run tail                        # watch the next cron runs
 
 ```sh
 npm run seed:local   # synthetic samples in the local D1 database
+npm run pull:local   # or: replace the local D1 database with a copy of the remote one
 npm run dev          # build web/ into public/, then wrangler dev
 npm run check        # type-check the Worker and the web client
 npm test
