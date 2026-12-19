@@ -45,6 +45,8 @@ function boxPlot<G extends string>(stats: GroupStats<G>[], width: number) {
   const medians = stats.filter((s) => s.median !== null);
   const outliers = stats.flatMap((s) => s.outliers.map((v) => ({ group: s.group, v })));
   const narrow = width / stats.length < 150;
+  // Band width for padding 0.3 (inner and outer); caps span its middle half.
+  const capInset = ((width - MARGIN.marginLeft - MARGIN.marginRight) / (stats.length + 0.3)) * 0.7 * 0.25;
   const count = (s: GroupStats<string> | undefined) => (s && narrow ? `${plural(s.n, "part")}, ${s.days} d` : countLabel(s));
   return Plot.plot({
     width,
@@ -57,14 +59,15 @@ function boxPlot<G extends string>(stats: GroupStats<G>[], width: number) {
       Plot.ruleY([0], { stroke: c.baseline }),
       Plot.ruleX(medians, { x: "group", y1: "lo", y2: "q1", stroke: c.muted, strokeWidth: 1.5, className: "fade" }),
       Plot.ruleX(medians, { x: "group", y1: "q3", y2: "hi", stroke: c.muted, strokeWidth: 1.5, className: "fade" }),
-      Plot.barY(medians, { x: "group", y1: "q1", y2: "q3", fill: c.neutral, fillOpacity: 0.12, stroke: c.muted, strokeWidth: 1.5, rx: 4, insetLeft: -6, insetRight: -6, className: "fade" }),
+      Plot.tickY(medians, { x: "group", y: "lo", stroke: c.muted, strokeWidth: 1.5, insetLeft: capInset, insetRight: capInset, className: "fade" }),
+      Plot.tickY(medians, { x: "group", y: "hi", stroke: c.muted, strokeWidth: 1.5, insetLeft: capInset, insetRight: capInset, className: "fade" }),
+      Plot.barY(medians, { x: "group", y1: "q1", y2: "q3", fill: c.neutral, fillOpacity: 0.12, stroke: c.muted, strokeWidth: 1.5, className: "fade" }),
       Plot.dot(outliers, { x: "group", y: "v", r: 2.5, stroke: c.muted, strokeWidth: 1, className: "fade" }),
       Plot.tickY(medians, {
         x: "group",
         y: "median",
         stroke: c.text,
         strokeWidth: 3,
-        strokeLinecap: "round",
         className: "pop pop-late",
         title: (s: GroupStats<G>) =>
           `${s.group}\nmedian ${fmtSigned(s.median, "%")}\nmiddle half ${fmtSigned(s.q1, "%")} to ${fmtSigned(s.q3, "%")}\nmean ${fmtSigned(s.mean, "%")}\n${countLabel(s)}`,
