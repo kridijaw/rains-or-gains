@@ -15,7 +15,7 @@ import {
   tipColumns,
   weatherTipLine,
   legend,
-  MARGIN_X,
+  marginX,
   LABELLED,
   labelledHeight,
   percentAxis,
@@ -27,7 +27,7 @@ import { holidayLabel, type Holiday } from "./holidays";
 import { freshness, hourOfDay, isComparable, lastGood, outlook, termLabel, type Outlook } from "./series";
 import { berlin, startOfDay } from "./time";
 import { MIN_FIT_HOURS, MIN_WEEKS, openHours, typicalDay, type OpenHours, type TypicalModel } from "./typical";
-import { dayHours, dayWeather, fmtMm, fmtTemp, weatherByHour, type WeatherScale } from "./view-weather";
+import { dayHours, dayWeather, fmtMm, fmtTemp, weatherAxisToggle, weatherByHour, type WeatherScale } from "./view-weather";
 import type { WeatherHour } from "./weather";
 
 const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -320,7 +320,7 @@ function dayChart(d: Day, input: ChartOptions): HTMLElement[] {
   const chart = Plot.plot({
     width,
     height: labelledHeight(yMax / 20),
-    ...MARGIN_X,
+    ...marginX(),
     ...LABELLED,
     style: { overflow: "visible" },
     x: { domain: [lo, hi], ticks: hourTicks(lo, hi, width), tickFormat: fmtHour, label: null },
@@ -371,7 +371,9 @@ function dayChart(d: Day, input: ChartOptions): HTMLElement[] {
   if (ahead.length) keys.push({ label: "Expected rest of today", key: "dash", color: c.occupancy });
   if (usualPts.length) keys.push({ label: `Usual ${DAY_NAMES[weekday]}`, key: "line", color: c.neutral, info: USUAL_INFO });
   keys.push(...(layer?.keys ?? []));
-  blocks.push(chartBlock(null, chart, el("div", { className: "chart-foot" }, legend(keys))));
+  const figure = chartBlock(null, chart, el("div", { className: "chart-foot" }, legend(keys)));
+  if (layer) weatherAxisToggle(figure);
+  blocks.push(figure);
   if (typeof input.weather === "string") blocks.push(message(`Weather unavailable: ${input.weather}`, "error small"));
   if (valid.length === 0) blocks.unshift(message(now === null ? "No readings on this day." : "No readings since midnight yet."));
 
@@ -380,7 +382,7 @@ function dayChart(d: Day, input: ChartOptions): HTMLElement[] {
     const shape = Plot.plot({
       width,
       height: 90,
-      ...MARGIN_X,
+      ...marginX(),
       x: { domain: [lo, hi], ticks: hourTicks(lo, hi, width), tickFormat: fmtHour, label: null },
       y: { axis: null },
       marks: [

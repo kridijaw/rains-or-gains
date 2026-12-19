@@ -11,7 +11,7 @@ import {
   fmtWeekdayDay,
   legend,
   MARGIN,
-  MARGIN_X,
+  marginX,
   LABELLED,
   labelledHeight,
   percentAxis,
@@ -26,7 +26,7 @@ import { dayKind, holidayCalendar, type Holiday } from "./holidays";
 import { dayTicks, hourSeries, usualValue } from "./series";
 import { addDays, berlin, lastDays, startOfDay } from "./time";
 import { openHours, type TypicalModel } from "./typical";
-import { fmtMm, fmtTemp, rangeWeather, weatherByDay, type WeatherScale } from "./view-weather";
+import { fmtMm, fmtTemp, rangeWeather, weatherAxisToggle, weatherByDay, type WeatherScale } from "./view-weather";
 import type { WeatherHour } from "./weather";
 
 export const RANGES = [7, 30] as const;
@@ -132,7 +132,7 @@ export function weekBlocks(input: WeekInput): HTMLElement[] {
   const occupancy = Plot.plot({
     width,
     height: labelledHeight(yMax / 20),
-    ...MARGIN_X,
+    ...marginX(),
     ...LABELLED,
     x,
     y: { domain: [0, yMax] },
@@ -173,7 +173,9 @@ export function weekBlocks(input: WeekInput): HTMLElement[] {
   if (school.length) keys.push({ label: "School holidays", key: "ribbon", color: c.neutral });
   if (publicDays.length) keys.push({ label: "Public holiday", key: "triangle", color: c.muted });
   if (closed.length) keys.push({ label: "Closed", key: "wash", color: c.neutral });
-  blocks.push(chartBlock(null, occupancy, el("div", { className: "chart-foot" }, legend(keys))));
+  const figure = chartBlock(null, occupancy, el("div", { className: "chart-foot" }, legend(keys)));
+  if (layer) weatherAxisToggle(figure);
+  blocks.push(figure);
   if (typeof holidays === "string") blocks.push(message(`Holidays unavailable: ${holidays}`, "error small"));
   if (typeof input.weather === "string") blocks.push(message(`Weather unavailable: ${input.weather}`, "error small"));
 

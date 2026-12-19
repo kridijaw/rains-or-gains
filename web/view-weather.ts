@@ -1,5 +1,5 @@
 import * as Plot from "@observablehq/plot";
-import { el, fmtDateTime, fmtTime, theme, type LegendItem } from "./chart";
+import { compact, el, fmtDateTime, fmtTime, marginX, theme, type LegendItem } from "./chart";
 import { dailyPrecipitation, hourOfDay } from "./series";
 import { addDays, berlin, lastDays, startOfDay } from "./time";
 import type { RangeDays } from "./view-week";
@@ -62,6 +62,8 @@ function axes(o: ReturnType<typeof overlayScales>, unit: string, dry: boolean): 
   const c = theme();
   const tempLabels = o.tempTicks.map(String);
   const mmLabels = o.mmTicks.map(String);
+  // Phones stack both axes in one column and show one at a time, so the rain axis stays even on a dry day.
+  const one = compact();
   return [
     Plot.axisY(o.tempTicks.map(o.tempY), {
       anchor: "right",
@@ -72,20 +74,47 @@ function axes(o: ReturnType<typeof overlayScales>, unit: string, dry: boolean): 
       textAnchor: "end",
       tickPadding: columnPadding(tempLabels),
       tickFormat: (_: unknown, i: number) => tempLabels[i],
+      className: "weather-temp",
     }),
-    dry
+    dry && !one
       ? null
       : Plot.axisY(o.mmTicks.map(o.mmY), {
           anchor: "right",
-          dx: 40,
+          ...(one ? { labelOffset: 30 } : { dx: 40 }),
           label: unit,
           labelArrow: "none",
           color: c.rain,
           textAnchor: "end",
           tickPadding: columnPadding(mmLabels),
           tickFormat: (_: unknown, i: number) => mmLabels[i],
+          className: "weather-rain",
         }),
   ];
+}
+
+let phoneAxis: "temp" | "rain" = "temp";
+
+/** On phones, shows one weather axis and its legend key in `figure`; tapping the axis column switches to the other. */
+export function weatherAxisToggle(figure: HTMLElement): void {
+  if (!compact()) return;
+  const svg = figure.querySelector("svg");
+  if (!svg) return;
+  figure.dataset.weatherAxis = phoneAxis;
+  // Plot leaves className off an axis's label, which it draws right after that axis's tick labels.
+  for (const cls of ["weather-temp", "weather-rain"]) {
+    const label = svg.querySelector(`g.${cls}[aria-label="y-axis tick label"]`)?.nextElementSibling;
+    if (label?.getAttribute("aria-label") === "y-axis label") label.classList.add(cls);
+  }
+  const { marginRight } = marginX();
+  const hit = svg.appendChild(document.createElementNS(SVG_NS, "rect"));
+  hit.setAttribute("class", "weather-axis-hit");
+  hit.setAttribute("x", String(svg.width.baseVal.value - marginRight));
+  hit.setAttribute("width", String(marginRight));
+  hit.setAttribute("height", "100%");
+  hit.addEventListener("click", () => {
+    phoneAxis = phoneAxis === "temp" ? "rain" : "temp";
+    for (const f of document.querySelectorAll<HTMLElement>("[data-weather-axis]")) f.dataset.weatherAxis = phoneAxis;
+  });
 }
 
 const withTemp = (weather: WeatherHour[]) => weather.filter((w): w is WeatherHour & { temperature: number } => w.temperature !== null);
@@ -148,7 +177,10 @@ export function weatherScale(
   };
 }
 
-const precipKey = (): LegendItem => ({ label: "Precipitation", key: "bar", color: theme().rain });
+const weatherKeys = (): LegendItem[] => [
+  { label: "Temperature", key: "line", color: theme().temperature, className: "weather-temp" },
+  { label: "Precipitation", key: "bar", color: theme().rain, className: "weather-rain" },
+];
 
 /** Weather for the 7 and 30 day charts, whose x is a timestamp. */
 export function rangeWeather(weather: WeatherHour[], days: RangeDays, now: number, scale: WeatherScale, yMax: number): WeatherLayer {
@@ -180,7 +212,7 @@ export function rangeWeather(weather: WeatherHour[], days: RangeDays, now: numbe
     const title = `${fmtDateTime(w.ts)}\n${w.temperature} °C` + (mm > 0 ? `\n${mm.toFixed(1)} ${hourlyBars ? "mm in this hour" : "mm that day"}` : "");
     return { x: w.ts, y: o.tempY(w.temperature), title };
   });
-  const keys: LegendItem[] = [{ label: "Temperature", key: "line", color: c.temperature }, precipKey()];
+  const keys = weatherKeys();
   return { marks, keys, points };
 }
 
@@ -244,7 +276,7 @@ export function dayWeather(
     const title = `${fmtTime(w.ts)}${now !== null && w.ts > now ? ", forecast" : ""}\n${w.temperature} °C` + (mm > 0 ? `\n${mm.toFixed(1)} mm in the hour before` : "");
     return { x: w.x, y: tempY(w), title };
   });
-  const keys: LegendItem[] = [{ label: "Temperature", key: "line", color: c.temperature }, precipKey()];
+  const keys = weatherKeys();
   if (ahead.length > 1 || bars.some((b) => b.forecast && b.mm > 0)) keys.push({ label: "Forecast", key: "dotted", color: c.muted });
   return { marks, keys, points };
 }

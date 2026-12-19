@@ -1189,6 +1189,16 @@ a:hover {
   }
 }
 
+[data-weather-axis="temp"] .weather-rain,
+[data-weather-axis="rain"] .weather-temp {
+  display: none;
+}
+
+.weather-axis-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
 @media (max-width: 480px) {
   #view-now {
     display: flex;

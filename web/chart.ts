@@ -44,8 +44,10 @@ export function theme(): Theme {
 }
 
 export const MARGIN = { marginLeft: 40, marginRight: 16 } as const;
-// Room for the °C and precipitation axes on the right of the occupancy charts.
-export const MARGIN_X = { ...MARGIN, marginRight: 80 };
+/** Matches the stylesheet's phone breakpoint. */
+export const compact = (): boolean => matchMedia("(max-width: 480px)").matches;
+// Room for the °C and precipitation axes on the right of the occupancy charts; phones show one at a time.
+export const marginX = () => ({ ...MARGIN, marginRight: compact() ? 40 : 80 });
 // Plot pins a top-anchored y label to the SVG's top edge; this keeps it clear of the top tick.
 const LABEL_GAP = 16;
 export const LABELLED = { marginTop: 20 + LABEL_GAP, marginBottom: 30 } as const;
@@ -164,16 +166,17 @@ export interface LegendItem {
   key: LegendKey;
   color: string;
   info?: string;
+  className?: string;
 }
 
 export function legend(items: LegendItem[]): HTMLElement {
   return el(
     "ul",
     { className: "legend" },
-    ...items.map(({ label, key, color, info }) => {
+    ...items.map(({ label, key, color, info, className }) => {
       const swatch = el("span", { className: `key key-${key}` });
       swatch.style.setProperty("--key", color);
-      return el("li", {}, swatch, el("span", { className: info ? "with-info" : "" }, label, info && infoTip(info)));
+      return el("li", { className }, swatch, el("span", { className: info ? "with-info" : "" }, label, info && infoTip(info)));
     }),
   );
 }
