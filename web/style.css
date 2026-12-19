@@ -1028,7 +1028,8 @@ a:hover {
 }
 
 /* --t0 goes negative when a redraw lands mid-entrance, so animations resume instead of restarting. */
-.enter > * {
+/* A range switch replays only the Now chart's marks; its axes, legend and table stay put. */
+.enter:not(.now-chart) > * {
   animation: rise 0.5s var(--ease) both;
   animation-delay: var(--t0, 0ms);
 }

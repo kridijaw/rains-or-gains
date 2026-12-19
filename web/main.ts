@@ -62,10 +62,11 @@ let state: State | null = null;
 
 // Entrance animations run once per view, and again on a range or mode switch, but not on resize or refresh.
 const ENTER_MS = 1800;
-const enteredAt = new Map<View | "progress", number>();
+type Entrance = View | "progress" | "now-chart";
+const enteredAt = new Map<Entrance, number>();
 let shownValue: number | null = null;
 
-function enter(root: HTMLElement, key: View | "progress", restart = false): void {
+function enter(root: HTMLElement, key: Entrance, restart = false): void {
   if (restart || !enteredAt.has(key)) enteredAt.set(key, performance.now());
   const elapsed = performance.now() - enteredAt.get(key)!;
   root.classList.toggle("enter", elapsed < ENTER_MS && !reducedMotion());
@@ -141,8 +142,9 @@ function draw(which: View[] = ALL, restart = false): void {
           setStatus(null);
           document.title = baseTitle;
         } else if (s.nowBody) {
-          enter(root, view, restart);
+          enter(root, view);
           const width = chartWidth(root);
+          const chartHeight = root.querySelector(".now-chart")?.clientHeight || 220;
           const focused = document.activeElement;
           const nav = rangeNav(s, hourly, segmented(RANGE_OPTIONS, s.range, setRange, "Time range"));
           nowControls.replaceChildren(nav, ...(s.end === null ? [] : [periodHead(s)]));
@@ -164,12 +166,14 @@ function draw(which: View[] = ALL, restart = false): void {
           const summary = renderNow(root, {
             ...data,
             width,
-            history: historyBlocks(s, hourly, width, yMax, scale),
+            history: historyBlocks(s, hourly, width, yMax, scale, chartHeight),
             holidays: s.holidays,
             weather: s.weatherToday,
             weatherScale: scale,
             yMax,
           });
+          const chart = root.querySelector<HTMLElement>(".now-chart");
+          if (chart) enter(chart, "now-chart", restart);
           // The step buttons are kept across redraws; put focus back on the one that had it.
           if (focused instanceof HTMLElement && focused.classList.contains("range-step") && focused.isConnected) focused.focus();
           else if (focused?.classList.contains("to-today")) navButtons.get("back")?.button.focus();
@@ -211,17 +215,18 @@ function historyBlocks(
   width: number,
   yMax: number,
   weatherScale: WeatherScale,
+  loadingHeight: number,
 ): HTMLElement[] | null {
   if (s.range === "now" && s.end === null) return null;
   const weather = s.weather && typeof s.weather === "object" ? s.weather.hours : s.weather;
   if (s.range === "now") {
     const samples = s.days.get(s.end!);
     if (typeof samples === "string") return [message(`Could not load this day: ${samples}`, "error")];
-    if (!samples) return [skeleton(220)];
+    if (!samples) return [skeleton(loadingHeight)];
     return pastDayBlocks({ date: s.end!, samples, model: s.model, width, weather, weatherScale, yMax });
   }
   if (typeof s.hourly === "string") return [message(`Could not load history: ${s.hourly}`, "error")];
-  if (!hourly) return [skeleton(220)];
+  if (!hourly) return [skeleton(loadingHeight)];
   const now = endTime(s);
   return weekBlocks({ now, past: s.end !== null, days: s.range, hourly, model: s.model, holidays: s.holidays, weather, weatherScale, width, yMax });
 }
@@ -292,7 +297,7 @@ function ensureDay(s: State): void {
     (samples) => s.days.set(date, samples),
     (err) => s.days.set(date, errorText(err)),
   ).then(() => {
-    if (state === s && s.range === "now" && s.end === date) draw(["now"]);
+    if (state === s && s.range === "now" && s.end === date) draw(["now"], true);
   });
 }
 
