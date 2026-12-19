@@ -1,6 +1,6 @@
 import * as Plot from "@observablehq/plot";
 import type { HourlyTuple } from "./api";
-import { chartBlock, dataTable, el, fmtDate, fmtSigned, legend, MARGIN, message, theme } from "./chart";
+import { captionedBlock, chartBlock, dataTable, el, fmtDate, fmtSigned, legend, MARGIN, message, theme } from "./chart";
 import type { Holiday } from "./holidays";
 import {
   DAY_GROUPS,
@@ -31,18 +31,18 @@ export const EFFECT_INFO =
   "Effect: a part of the day's occupancy against the usual value for its weekday and hours, " +
   "minus the same figure for this studio's days within 3 days, so slow shifts do not count as weather.\n\n" +
   "In the box plots, thin ticks are single day parts, the shaded box holds the middle half, and the bold tick is the median. " +
-  "Parts of one day move together, so the day count is the real sample size.";
+  "Parts of one day move together, so the day count is the real sample size.\n\n" +
+  "Temperature chart: compared with nearby days, % of usual.";
 
-const NEARBY_LABEL = "Compared with nearby days, % of usual";
-const USUAL_LABEL = "Compared with usual, %";
-const axis = (label: string) => ({ grid: true, nice: true, label }) as const;
+const NEARBY_INFO = "Compared with nearby days, % of usual";
+const USUAL_INFO = "Compared with usual, %";
+const axis = { grid: true, nice: true, label: "%" } as const;
 
 function strip<G extends string>(
   parts: PartEffect[],
   stats: GroupStats<G>[],
   groupOf: (p: PartEffect) => G | null,
   value: (p: PartEffect) => number,
-  label: string,
   width: number,
 ) {
   const c = theme();
@@ -62,7 +62,7 @@ function strip<G extends string>(
     ...MARGIN,
     marginBottom: 36,
     x: { domain: stats.map((s) => s.group), tickFormat: (g: G) => `${g}\n${count(byGroup.get(g))}`, tickSize: 0, label: null, padding: 0.3 },
-    y: axis(label),
+    y: axis,
     marks: [
       Plot.ruleY([0], { stroke: c.baseline }),
       Plot.tickY(data, { x: "group", y: "v", stroke: c.neutral, strokeOpacity: (d) => tickOpacity(d.group), strokeWidth: 1, className: "fade" }),
@@ -123,7 +123,7 @@ export function renderEffect(root: HTMLElement, input: EffectInput): boolean {
           height: 260,
           ...MARGIN,
           x: { label: "Temperature, °C", nice: true },
-          y: axis(NEARBY_LABEL),
+          y: axis,
           color: { domain: ["Dry", "Rain"], range: [c.neutral, c.rain] },
           symbol: { domain: ["Dry", "Rain"], range: ["circle", "triangle"] },
           marks: [
@@ -162,15 +162,13 @@ export function renderEffect(root: HTMLElement, input: EffectInput): boolean {
   const pair = el("div", { className: twoUp ? "pair" : "stack" });
   if (Array.isArray(weather))
     pair.append(
-      chartBlock(
-        "By rain in that part of the day",
-        strip(parts, rainStats, rainOf, effectOf, NEARBY_LABEL, half),
-      ),
+      captionedBlock("By rain in that part of the day", NEARBY_INFO, strip(parts, rainStats, rainOf, effectOf, half)),
     );
   pair.append(
-    chartBlock(
+    captionedBlock(
       "Holiday vs normal day",
-      strip(parts, dayStats, (p) => p.day, deviationOf, USUAL_LABEL, half),
+      USUAL_INFO,
+      strip(parts, dayStats, (p) => p.day, deviationOf, half),
       typeof holidays === "string" && message(`Holidays unavailable: ${holidays}`, "error small"),
     ),
   );

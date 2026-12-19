@@ -20,7 +20,7 @@ Motion is kept to entrances: views fade up, time series sweep in from the left, 
 
 Every chart has a hover tooltip and a "as a table" disclosure with the same numbers. Every view renders with zero to a few days of data.
 
-Definitions and how-to-read notes that never change sit behind an info icon (`infoTip` in `web/chart.ts`), shown on hover, tap or focus: the progress milestones, what "usual" means (on the Now legend), the effect and box plot notes (on the Weather effect heading) and the unit caveat of the FitX profile shape chart. Status that changes with the data (errors, staleness, empty states) stays visible as text.
+Definitions and how-to-read notes that never change sit behind an info icon (`infoTip` in `web/chart.ts`), shown on hover, tap or focus: the progress milestones, what "usual" means (on the Now legend), the effect and box plot notes (on the Weather effect heading), what each strip's % compares against (on its caption), the heatmap's colour scale (next to its colour bar) and the unit caveat of the FitX profile shape chart. Chart axes keep only the unit. Status that changes with the data (errors, staleness, empty states) stays visible as text.
 
 All timestamps are UTC on the wire. The browser converts them to `Europe/Berlin` with `Intl`, so axes and tooltips show Berlin time wherever the viewer is.
 

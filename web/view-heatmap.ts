@@ -1,5 +1,5 @@
 import * as Plot from "@observablehq/plot";
-import { chartBlock, dataTable, fmtHour, fmtPct, fmtSigned, legend, message, segmented, theme } from "./chart";
+import { chartBlock, dataTable, el, fmtHour, fmtPct, fmtSigned, infoTip, legend, message, segmented, theme } from "./chart";
 import { berlin, WEEKDAYS } from "./time";
 import { MIN_WEEKS, openHours, type TypicalModel } from "./typical";
 
@@ -46,7 +46,7 @@ function heatmap(
     padding: 0,
     x: { domain: hours, ticks: hours.filter((h) => h % (cellWidth < 16 ? 6 : cellWidth < 30 ? 3 : 2) === 0), tickFormat: fmtHour, tickSize: 0, label: null },
     y: { domain: [...WEEKDAYS], tickSize: 0, label: null },
-    color: { legend: true, width: Math.min(280, width - 20), ...color },
+    color,
     marks: [
       Plot.cell(shown, { x: "hour", y: "weekday", fill: c.grid, fillOpacity: 0.5, inset: 1, r: 2 }),
       Plot.cell(filled, {
@@ -68,7 +68,8 @@ function heatmap(
     const d = filled[i];
     if (d) rect.style.setProperty("--i", String(hours.indexOf(d.hour) + WEEKDAYS.indexOf(d.weekday as (typeof WEEKDAYS)[number])));
   });
-  return plot;
+  const ramp = plot.legend("color", { width: Math.min(280, width - 40), label: null, marginTop: 4, height: 36 });
+  return el("div", {}, el("div", { className: "with-info" }, ramp, color.label && infoTip(color.label)), plot);
 }
 
 /** Earliest opening to latest closing over the week, so all rows share one x axis. */
