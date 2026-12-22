@@ -1,6 +1,6 @@
 # rains-or-gains
 
-Does the weather (or a holiday) change how full the gym is? A Cloudflare Worker logs the live occupancy of three FitX studios, two in Berlin (East Side Mall and Moabit) and one in Düsseldorf (Friedrichstadt), every 5 minutes into D1, for later comparison with weather and holiday data.
+Does the weather (or a holiday) change how full the gym is? A Cloudflare Worker logs the live occupancy of two FitX studios in Berlin (East Side Mall and Moabit) every 5 minutes into D1, for later comparison with weather and holiday data.
 
 Runs entirely on the Cloudflare free plan. Besides the crons, the Worker serves a public dashboard at <https://gym.kridi.dev> and a small read-only JSON API under `/api/*`. See [docs/web.md](docs/web.md) for the dashboard and [docs/data.md](docs/data.md#http-api) for the API.
 

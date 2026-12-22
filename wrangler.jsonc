@@ -20,7 +20,7 @@
     }
   ],
   "vars": {
-    // FitX branchIds. 82 = Berlin-East Side Mall, 91 = Berlin-Moabit, 138 = Düsseldorf-Friedrichstadt.
-    "STUDIOS": [82, 91, 138]
+    // FitX branchIds. 82 = Berlin-East Side Mall, 91 = Berlin-Moabit.
+    "STUDIOS": [82, 91]
   }
 }

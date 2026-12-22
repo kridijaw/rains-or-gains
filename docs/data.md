@@ -71,7 +71,7 @@ To work on the collected data instead, `npm run pull:local` exports the remote D
 
 - Convert `ts` to `Europe/Berlin` before grouping by hour or weekday; DST shifts the UTC hour twice a year.
 - Weather can be fetched afterwards for the exact collected range from [Bright Sky](https://brightsky.dev/) (DWD station observations: hourly temperature, precipitation, sunshine; free, no key), the source the dashboard uses.
-- Public holidays: the Python `holidays` package with `subdiv` set to the studio's own state from `region` (`BE` for 82 and 91, `NW` for 138), or [Nager.Date](https://date.nager.at/).
-- School holidays: [OpenHolidays API](https://www.openholidaysapi.org/) with `subdivisionCode=DE-<region>`, the studio's own state (`BE` for 82 and 91, `NW` for 138).
+- Public holidays: the Python `holidays` package with `subdiv` set to the studio's own state from `region` (`BE` for 82 and 91), or [Nager.Date](https://date.nager.at/).
+- School holidays: [OpenHolidays API](https://www.openholidaysapi.org/) with `subdivisionCode=DE-<region>`, the studio's own state (`BE` for 82 and 91).
 - Other confounders worth a column: sunset time, January resolution season, events at Uber Arena next door, mall opening hours on Sundays.
-- One studio at a time: every baseline, deviation and statistic is computed from one studio's samples, weather and holiday calendar. Studios are never pooled, averaged, differenced or compared in one figure; a further studio is a replication to read on its own. Düsseldorf-Friedrichstadt (138) was picked because its weather differs from Berlin's and it follows the North Rhine-Westphalia holiday calendar.
+- One studio at a time: every baseline, deviation and statistic is computed from one studio's samples, weather and holiday calendar. Studios are never pooled, averaged, differenced or compared in one figure; a further studio is a replication to read on its own.
