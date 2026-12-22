@@ -61,7 +61,7 @@ Served by the same Worker under `/api/*`; everything else is static assets from 
 | `GET /api/samples?branch=82&from=<unix>&to=<unix>` | `[[ts, pct], ...]` for `from <= ts < to`, at most 36 h (the page asks for one Berlin day) | 1 day once `to` is 15 min in the past, else 60 s |
 | `GET /api/hourly?branch=82&from=<unix>&to=<unix>` | `[[hour_ts, avg, max, n], ...]` for `from <= hour_ts < to`, at most 100 days (the page asks for 90) | 300 s |
 
-`latest` is `{ts, percentage, term, hidden, status, error}` or `null`. In `samples`, hidden gauges have a null percentage. `since`, `from` and `to` must be hour-aligned (multiples of 3600). The edge cache is keyed on the parsed parameters, so extra query params do not bypass it. Invalid parameters return 400 with `{error}`.
+`latest` is `{ts, percentage, term, hidden, status, error}` or `null`. In `samples`, hidden gauges have a null percentage. `since`, `from` and `to` must be hour-aligned (multiples of 3600). The edge cache is keyed on the parsed parameters, so extra query params do not bypass it. The studio list is keyed on `STUDIOS` as well, so a changed list is served at once. Invalid parameters return 400 with `{error}`.
 
 For local work, `npm run seed:local` applies migrations to the local D1 and fills it with 60 days (`-- --days N` to change) of synthetic samples for branch 82 (never touches the remote database). The synthetic gym is open 24/7 and gets busier in hours that really rained in Berlin, taken from Bright Sky (DWD station observations), the same source the dashboard uses, so the weather effect view has a known effect to find. Offline, it seeds without that effect.
 

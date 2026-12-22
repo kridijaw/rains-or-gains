@@ -108,6 +108,10 @@ export const parseHourlyQuery = (params: URLSearchParams, studios: readonly numb
 export const parseSamplesQuery = (params: URLSearchParams, studios: readonly number[]) =>
   parseRangeQuery(params, studios, NOW_MAX_SPAN);
 
+// The list's cache key carries the configured ids, so a changed STUDIOS misses the day-old entry.
+export const studiosQuery = (studios: readonly number[]): Record<string, number> =>
+  Object.fromEntries(studios.map((id, i) => [`s${i}`, id]));
+
 export function toStudios(rows: StudioRow[], studios: readonly number[]): StudioOut[] {
   return rows
     .filter((r) => studios.includes(r.branch_id))
@@ -207,7 +211,7 @@ interface Route<Q extends Record<string, number>> {
 const route = <Q extends Record<string, number>>(r: Route<Q>) => r as unknown as Route<Record<string, number>>;
 
 const ROUTES = new Map<string, Route<Record<string, number>>>([
-  ["/api/studios", route({ ttl: 86400, parse: () => ok({}), handler: studios })],
+  ["/api/studios", route({ ttl: 86400, parse: (_p, env) => ok(studiosQuery(env.STUDIOS)), handler: studios })],
   ["/api/now", route({ ttl: 60, parse: (p, env) => parseNowQuery(p, env.STUDIOS, Math.floor(Date.now() / 1000)), handler: now })],
   ["/api/hourly", route({ ttl: 300, parse: (p, env) => parseHourlyQuery(p, env.STUDIOS), handler: hourly })],
   ["/api/samples", route({ ttl: 60, parse: (p, env) => parseSamplesQuery(p, env.STUDIOS), handler: samples })],

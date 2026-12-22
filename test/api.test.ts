@@ -10,6 +10,7 @@ import {
   parseSamplesQuery,
   restoreCacheControl,
   samplesCacheControl,
+  studiosQuery,
   toHourly,
   toLatest,
   toProfile,
@@ -120,6 +121,12 @@ describe("cacheKeyUrl", () => {
       "https://gym.kridi.dev/api/hourly?branch=82&from=0&to=3600",
     );
     expect(cacheKeyUrl("https://gym.kridi.dev", "/api/studios", {})).toBe("https://gym.kridi.dev/api/studios");
+  });
+
+  it("changes for the studio list when STUDIOS does", () => {
+    const key = (ids: number[]) => cacheKeyUrl("https://gym.kridi.dev", "/api/studios", studiosQuery(ids));
+    expect(key([82, 91])).toBe("https://gym.kridi.dev/api/studios?s0=82&s1=91");
+    expect(key([82, 91, 99])).not.toBe(key([82, 91]));
   });
 });
 
